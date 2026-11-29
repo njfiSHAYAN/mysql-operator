@@ -11,13 +11,31 @@ spec:
     kind: MySQLCluster
     listKind: MySQLClusterList
     plural: mysqlclusters
+    shortNames:
+    - mysqlc
     singular: mysqlcluster
   scope: Namespaced
   versions:
-  - name: v1alpha1
+  - additionalPrinterColumns:
+    - jsonPath: .status.primary
+      name: Primary
+      type: string
+    - jsonPath: .status.readyReplicas
+      name: Ready
+      type: integer
+    - jsonPath: .spec.replicas
+      name: Desired
+      type: integer
+    - jsonPath: .status.conditions[?(@.type=="Ready")].reason
+      name: Status
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
     schema:
       openAPIV3Schema:
-        description: MySQLCluster is the Schema for the mysqlclusters API
+        description: MySQLCluster is the Schema for the mysqlclusters API.
         properties:
           apiVersion:
             description: |-
@@ -37,27 +55,157 @@ spec:
           metadata:
             type: object
           spec:
-            description: spec defines the desired state of MySQLCluster
+            description: MySQLClusterSpec defines the desired state of MySQLCluster.
             properties:
-              foo:
-                description: foo is an example field of MySQLCluster. Edit mysqlcluster_types.go
-                  to remove/update
+              deletionPolicy:
+                default: Retain
+                description: 'DeletionPolicy: Retain (default) keeps PVCs and Secret
+                  on delete.'
+                enum:
+                - Retain
+                - Delete
                 type: string
+              mysqlConfig:
+                additionalProperties:
+                  type: string
+                description: |-
+                  MySQLConfig entries are merged into my.cnf [mysqld]. Keys the operator
+                  manages for correctness cannot be overridden.
+                maxProperties: 64
+                type: object
+                x-kubernetes-validations:
+                - message: mysqlConfig must not set operator-managed keys
+                  rule: self.all(k, !(k.replace('-', '_') in ['server_id','gtid_mode','enforce_gtid_consistency','read_only','super_read_only','log_bin','skip_log_bin','report_host','datadir','plugin_load_add','binlog_format']))
+              primary:
+                description: |-
+                  Primary optionally names the pod that should be primary (e.g. "shop-1").
+                  Changing it triggers a switchover. Empty means "keep the current primary".
+                pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?-[0-9]+$
+                type: string
+              replicas:
+                default: 3
+                description: 'Replicas is the total member count: 1 primary + (replicas-1)
+                  replicas.'
+                format: int32
+                maximum: 9
+                minimum: 1
+                type: integer
+              resources:
+                description: Resources for the mysql container.
+                properties:
+                  claims:
+                    description: |-
+                      Claims lists the names of resources, defined in spec.resourceClaims,
+                      that are used by this container.
+
+                      This field depends on the
+                      DynamicResourceAllocation feature gate.
+
+                      This field is immutable. It can only be set for containers.
+                    items:
+                      description: ResourceClaim references one entry in PodSpec.ResourceClaims.
+                      properties:
+                        name:
+                          description: |-
+                            Name must match the name of one entry in pod.spec.resourceClaims of
+                            the Pod where this field is used. It makes that resource available
+                            inside a container.
+                          type: string
+                        request:
+                          description: |-
+                            Request is the name chosen for a request in the referenced claim.
+                            If empty, everything from the claim is made available, otherwise
+                            only the result of this request.
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                  limits:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Limits describes the maximum amount of compute resources allowed.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                  requests:
+                    additionalProperties:
+                      anyOf:
+                      - type: integer
+                      - type: string
+                      pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                      x-kubernetes-int-or-string: true
+                    description: |-
+                      Requests describes the minimum amount of compute resources required.
+                      If Requests is omitted for a container, it defaults to Limits if that is explicitly specified,
+                      otherwise to an implementation-defined value. Requests cannot exceed Limits.
+                      More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+                    type: object
+                type: object
+              rootPasswordSecretRef:
+                description: |-
+                  RootPasswordSecretRef points to a Secret with key "root-password".
+                  If absent, the operator generates <name>-credentials.
+                properties:
+                  name:
+                    default: ""
+                    description: |-
+                      Name of the referent.
+                      This field is effectively required, but due to backwards compatibility is
+                      allowed to be empty. Instances of this type with an empty value here are
+                      almost certainly wrong.
+                      More info: https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#names
+                    type: string
+                type: object
+                x-kubernetes-map-type: atomic
+              storage:
+                description: StorageSpec describes the per-member persistent volume.
+                properties:
+                  size:
+                    anyOf:
+                    - type: integer
+                    - type: string
+                    description: |-
+                      Size of each member's data volume. Can grow (if the StorageClass allows
+                      volume expansion) but never shrink.
+                    pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                    x-kubernetes-int-or-string: true
+                    x-kubernetes-validations:
+                    - message: storage size cannot be decreased
+                      rule: quantity(string(self)).compareTo(quantity(string(oldSelf)))
+                        >= 0
+                  storageClassName:
+                    description: StorageClassName for the data PVCs. Empty means the
+                      cluster default.
+                    type: string
+                required:
+                - size
+                type: object
+                x-kubernetes-validations:
+                - message: storageClassName is immutable
+                  rule: has(self.storageClassName) == has(oldSelf.storageClassName)
+                    && (!has(self.storageClassName) || self.storageClassName == oldSelf.storageClassName)
+              version:
+                description: Version is the mysql image tag. Pinned to the 8.4 LTS
+                  line.
+                pattern: ^8\.4\.[0-9]+$
+                type: string
+            required:
+            - storage
+            - version
             type: object
           status:
-            description: status defines the observed state of MySQLCluster
+            description: MySQLClusterStatus is the observed state, always derived
+              from live MySQL.
             properties:
               conditions:
-                description: |-
-                  conditions represent the current state of the MySQLCluster resource.
-                  Each condition has a unique type and reflects the status of a specific aspect of the resource.
-
-                  Standard condition types include:
-                  - "Available": the resource is fully functional
-                  - "Progressing": the resource is being created or updated
-                  - "Degraded": the resource failed to reach or maintain its desired state
-
-                  The status of each condition is one of True, False, or Unknown.
                 items:
                   description: Condition contains details for one aspect of the current
                     state of this API Resource.
@@ -116,11 +264,35 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              observedGeneration:
+                description: ObservedGeneration is the spec generation this status
+                  reflects.
+                format: int64
+                type: integer
+              primary:
+                description: Primary is the pod currently acting as writable primary.
+                type: string
+              readyReplicas:
+                description: ReadyReplicas counts members that pass their role's readiness
+                  check.
+                format: int32
+                type: integer
             type: object
         required:
         - spec
         type: object
+        x-kubernetes-validations:
+        - message: name must be at most 45 characters (derived object names must fit
+            63)
+          rule: size(self.metadata.name) <= 45
+        - message: spec.primary must be <name>-<ordinal> with ordinal < replicas
+          rule: '!has(self.spec.primary) || self.spec.primary == '''' || (self.spec.primary.startsWith(self.metadata.name
+            + ''-'') && int(self.spec.primary.substring(size(self.metadata.name) +
+            1)) < self.spec.replicas)'
     served: true
     storage: true
     subresources:
+      scale:
+        specReplicasPath: .spec.replicas
+        statusReplicasPath: .status.readyReplicas
       status: {}

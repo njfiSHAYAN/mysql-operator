@@ -1,9 +1,15 @@
 apiVersion: mysql.homework.dev/v1alpha1
 kind: MySQLCluster
 metadata:
-  labels:
-    app.kubernetes.io/name: mysql-operator
-    app.kubernetes.io/managed-by: kustomize
-  name: mysqlcluster-sample
+  name: shop
 spec:
-  # TODO(user): Add fields here
+  version: "8.4.3"
+  replicas: 3
+  storage:
+    size: 1Gi
+    storageClassName: standard
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  mysqlConfig:
+    max_connections: "500"
