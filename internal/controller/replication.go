@@ -42,12 +42,14 @@ func (m *member) reachable() bool { return m.status != nil }
 // observation is the result of one replication pass. Phase 4 turns it into
 // status conditions.
 type observation struct {
-	primary         string
-	primaryWritable bool
-	members         []*member
-	problems        []string
-	actions         int
-	outdated        int // members still running an old pod template
+	primary          string
+	primaryWritable  bool
+	members          []*member
+	problems         []string
+	actions          int
+	outdated         int    // members still running an old pod template
+	storageExpanding int    // PVCs whose volume is still smaller than spec
+	storageRejected  string // non-empty: why storage.size cannot be applied
 }
 
 func (o *observation) problem(format string, args ...any) {

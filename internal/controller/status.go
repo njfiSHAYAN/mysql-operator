@@ -73,6 +73,9 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 	case obs.outdated > 0:
 		prog.Status, prog.Reason = metav1.ConditionTrue, "RollingUpdate"
 		prog.Message = fmt.Sprintf("%d member(s) to restart with the new pod template", obs.outdated)
+	case obs.storageExpanding > 0:
+		prog.Status, prog.Reason = metav1.ConditionTrue, "ExpandingVolumes"
+		prog.Message = fmt.Sprintf("%d volume(s) expanding to %s", obs.storageExpanding, c.Spec.Storage.Size.String())
 	case obs.actions > 0:
 		prog.Status, prog.Reason, prog.Message = metav1.ConditionTrue, "Reconciling", "operator applied changes"
 	case healthy < desired:
@@ -89,6 +92,12 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 			obs.primary, c.Spec.Replicas, c.Spec.Replicas)
 	} else {
 		blocked.Status, blocked.Reason, blocked.Message = metav1.ConditionFalse, "NotBlocked", "spec.replicas can be applied"
+	}
+	storage := metav1.Condition{Type: mysqlv1alpha1.ConditionStorageResizeRejected, ObservedGeneration: gen}
+	if obs.storageRejected != "" {
+		storage.Status, storage.Reason, storage.Message = metav1.ConditionTrue, "VolumeExpansionNotSupported", obs.storageRejected
+	} else {
+		storage.Status, storage.Reason, storage.Message = metav1.ConditionFalse, "NotRejected", "volumes match spec.storage.size or are expanding"
 	}
 	meta.SetStatusCondition(&st.Conditions, blocked)
 

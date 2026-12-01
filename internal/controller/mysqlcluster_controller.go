@@ -73,6 +73,11 @@ func (r *MySQLClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 
+	if err := r.reconcileStorage(ctx, &cluster, obs); err != nil {
+		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
+		return ctrl.Result{}, err
+	}
+
 	if err := r.updateStatus(ctx, &cluster, obs); err != nil {
 		return ctrl.Result{}, err
 	}
