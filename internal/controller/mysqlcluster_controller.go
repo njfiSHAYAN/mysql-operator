@@ -3,7 +3,9 @@ package controller
 import (
 	"context"
 	"fmt"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/njfiSHAYAN/mysql-operator/internal/mysql"
@@ -55,26 +57,21 @@ func (r *MySQLClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	if _, err := r.reconcileResources(ctx, &cluster); err != nil {
+		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
 		return ctrl.Result{}, err
 	}
 
 	obs, err := r.reconcileReplication(ctx, &cluster)
 	if err != nil {
+		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
 		return ctrl.Result{}, err
 	}
-	for _, p := range obs.problems {
-		log.Info("Cluster not healthy", "problem", p)
+
+	if err := r.updateStatus(ctx, &cluster, obs); err != nil {
+		return ctrl.Result{}, err
 	}
 
-	// Record the primary only once it is really writable (Phase 4 writes full status).
-	if obs.primaryWritable && cluster.Status.Primary != obs.primary {
-		patch := client.MergeFrom(cluster.DeepCopy())
-		cluster.Status.Primary = obs.primary
-		if err := r.Status().Patch(ctx, &cluster, patch); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-
+	log.V(1).Info("Reconciled", "requeueAfter", obs.requeueAfter())
 	return ctrl.Result{RequeueAfter: obs.requeueAfter()}, nil
 }
 
@@ -170,7 +167,7 @@ func (r *MySQLClusterReconciler) setSecretOwnership(c *mysqlv1alpha1.MySQLCluste
 // SetupWithManager sets up the controller with the Manager.
 func (r *MySQLClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&mysqlv1alpha1.MySQLCluster{}).
+		For(&mysqlv1alpha1.MySQLCluster{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Owns(&appsv1.StatefulSet{}).
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ConfigMap{}).

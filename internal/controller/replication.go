@@ -29,11 +29,12 @@ type credentials struct {
 
 // member is one StatefulSet ordinal as the operator observed it this pass.
 type member struct {
-	name   string
-	pod    *corev1.Pod
-	client mysql.Client
-	status *mysql.Status
-	err    error
+	name    string
+	pod     *corev1.Pod
+	client  mysql.Client
+	status  *mysql.Status
+	err     error
+	healthy bool // serving its role correctly right now (feeds status)
 }
 
 func (m *member) reachable() bool { return m.status != nil }
@@ -174,6 +175,7 @@ func (r *MySQLClusterReconciler) reconcileReplication(ctx context.Context, c *my
 			role = ""
 			if obs.primaryWritable {
 				role = RolePrimary
+				m.healthy = true
 			}
 		}
 		if err := r.setRole(ctx, m.pod, role); err != nil {
@@ -250,6 +252,8 @@ func (r *MySQLClusterReconciler) reconcileReplica(ctx context.Context, obs *obse
 			m.name, rs.IORunning, rs.SQLRunning, rs.LastIOErrno, rs.LastIOError)
 	case rs.LagSeconds != nil && *rs.LagSeconds > lagThresholdSeconds:
 		obs.problem("%s is %ds behind %s", m.name, *rs.LagSeconds, primary.name)
+	default:
+		m.healthy = true
 	}
 	return nil
 }
