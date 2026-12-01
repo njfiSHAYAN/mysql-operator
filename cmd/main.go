@@ -37,6 +37,7 @@ import (
 
 	mysqlv1alpha1 "github.com/njfiSHAYAN/mysql-operator/api/v1alpha1"
 	"github.com/njfiSHAYAN/mysql-operator/internal/controller"
+	"github.com/njfiSHAYAN/mysql-operator/internal/mysql"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -185,6 +186,7 @@ func main() {
 	if err := (&controller.MySQLClusterReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
+		MySQL:  mysql.Connect,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "mysqlcluster")
 		os.Exit(1)

@@ -3,6 +3,10 @@ package controller
 import (
 	"context"
 	"fmt"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/njfiSHAYAN/mysql-operator/internal/mysql"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -21,6 +25,8 @@ import (
 type MySQLClusterReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// MySQL opens connections to members. Tests inject a fake.
+	MySQL mysql.Connector
 }
 
 // +kubebuilder:rbac:groups=mysql.homework.dev,resources=mysqlclusters,verbs=get;list;watch;create;update;patch;delete
@@ -52,8 +58,24 @@ func (r *MySQLClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, err
 	}
 
-	log.V(1).Info("Reconciled owned resources")
-	return ctrl.Result{}, nil
+	obs, err := r.reconcileReplication(ctx, &cluster)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	for _, p := range obs.problems {
+		log.Info("Cluster not healthy", "problem", p)
+	}
+
+	// Record the primary only once it is really writable (Phase 4 writes full status).
+	if obs.primaryWritable && cluster.Status.Primary != obs.primary {
+		patch := client.MergeFrom(cluster.DeepCopy())
+		cluster.Status.Primary = obs.primary
+		if err := r.Status().Patch(ctx, &cluster, patch); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	return ctrl.Result{RequeueAfter: obs.requeueAfter()}, nil
 }
 
 // reconcileResources creates or updates every Kubernetes object the cluster
@@ -153,6 +175,20 @@ func (r *MySQLClusterReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Service{}).
 		Owns(&corev1.ConfigMap{}).
 		Owns(&corev1.Secret{}).
+		// Pods are owned by the StatefulSet, not by us: map them by label.
+		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(podToCluster)).
 		Named("mysqlcluster").
 		Complete(r)
+}
+
+// podToCluster enqueues the MySQLCluster a pod belongs to, so a pod restart
+// is handled immediately instead of at the next poll.
+func podToCluster(_ context.Context, obj client.Object) []reconcile.Request {
+	l := obj.GetLabels()
+	if l[LabelName] != "mysql" || l[LabelInstance] == "" {
+		return nil
+	}
+	return []reconcile.Request{{NamespacedName: types.NamespacedName{
+		Namespace: obj.GetNamespace(), Name: l[LabelInstance],
+	}}}
 }
