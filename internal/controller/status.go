@@ -93,13 +93,15 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 	} else {
 		blocked.Status, blocked.Reason, blocked.Message = metav1.ConditionFalse, "NotBlocked", "spec.replicas can be applied"
 	}
+	meta.SetStatusCondition(&st.Conditions, blocked)
+
 	storage := metav1.Condition{Type: mysqlv1alpha1.ConditionStorageResizeRejected, ObservedGeneration: gen}
 	if obs.storageRejected != "" {
 		storage.Status, storage.Reason, storage.Message = metav1.ConditionTrue, "VolumeExpansionNotSupported", obs.storageRejected
 	} else {
 		storage.Status, storage.Reason, storage.Message = metav1.ConditionFalse, "NotRejected", "volumes match spec.storage.size or are expanding"
 	}
-	meta.SetStatusCondition(&st.Conditions, blocked)
+	meta.SetStatusCondition(&st.Conditions, storage)
 
 	return st
 }
