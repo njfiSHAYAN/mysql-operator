@@ -269,8 +269,9 @@ func (r *MySQLClusterReconciler) observeMembers(ctx context.Context, c *mysqlv1a
 		byName[pods.Items[i].Name] = &pods.Items[i]
 	}
 
-	members := make([]*member, 0, c.Spec.Replicas)
-	for i := 0; i < int(c.Spec.Replicas); i++ {
+	n := int(effectiveReplicas(c))
+	members := make([]*member, 0, n)
+	for i := 0; i < int(n); i++ {
 		m := &member{name: podName(c, i), pod: byName[podName(c, i)]}
 		members = append(members, m)
 		if m.pod == nil || m.pod.Status.PodIP == "" || !m.pod.DeletionTimestamp.IsZero() {

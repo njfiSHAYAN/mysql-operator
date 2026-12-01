@@ -39,18 +39,19 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 	}
 	st.ReadyReplicas = healthy
 	gen := c.Generation
+	desired := effectiveReplicas(c)
 
 	ready := metav1.Condition{Type: mysqlv1alpha1.ConditionReady, ObservedGeneration: gen}
 	switch {
 	case !obs.primaryWritable:
 		ready.Status, ready.Reason = metav1.ConditionFalse, "PrimaryUnavailable"
 		ready.Message = fmt.Sprintf("primary %s is not writable", obs.primary)
-	case healthy < c.Spec.Replicas:
+	case healthy < desired:
 		ready.Status, ready.Reason = metav1.ConditionFalse, "MembersNotReady"
-		ready.Message = fmt.Sprintf("%d/%d members healthy", healthy, c.Spec.Replicas)
+		ready.Message = fmt.Sprintf("%d/%d members healthy", healthy, desired)
 	default:
 		ready.Status, ready.Reason = metav1.ConditionTrue, "AllReplicasHealthy"
-		ready.Message = fmt.Sprintf("primary %s writable, %d/%d members healthy", obs.primary, healthy, c.Spec.Replicas)
+		ready.Message = fmt.Sprintf("primary %s writable, %d/%d members healthy", obs.primary, healthy, desired)
 	}
 	meta.SetStatusCondition(&st.Conditions, ready)
 
@@ -71,12 +72,22 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 	switch {
 	case obs.actions > 0:
 		prog.Status, prog.Reason, prog.Message = metav1.ConditionTrue, "Reconciling", "operator applied changes"
-	case healthy < c.Spec.Replicas:
+	case healthy < desired:
 		prog.Status, prog.Reason, prog.Message = metav1.ConditionTrue, "WaitingForMembers", "waiting for members to become healthy"
 	default:
 		prog.Status, prog.Reason, prog.Message = metav1.ConditionFalse, "Stable", "cluster matches spec"
 	}
 	meta.SetStatusCondition(&st.Conditions, prog)
+
+	blocked := metav1.Condition{Type: mysqlv1alpha1.ConditionScaleDownBlocked, ObservedGeneration: gen}
+	if desired != c.Spec.Replicas {
+		blocked.Status, blocked.Reason = metav1.ConditionTrue, "PrimaryWouldBeRemoved"
+		blocked.Message = fmt.Sprintf("primary %s would be removed by scaling to %d; switch the primary to an ordinal below %d first (spec.primary)",
+			obs.primary, c.Spec.Replicas, c.Spec.Replicas)
+	} else {
+		blocked.Status, blocked.Reason, blocked.Message = metav1.ConditionFalse, "NotBlocked", "spec.replicas can be applied"
+	}
+	meta.SetStatusCondition(&st.Conditions, blocked)
 
 	return st
 }

@@ -2,6 +2,8 @@ package controller
 
 import (
 	"fmt"
+	"strconv"
+	"strings"
 
 	mysqlv1alpha1 "github.com/njfiSHAYAN/mysql-operator/api/v1alpha1"
 )
@@ -69,4 +71,27 @@ func commonLabels(c *mysqlv1alpha1.MySQLCluster) map[string]string {
 	l := selectorLabels(c)
 	l[LabelManagedBy] = "mysql-operator"
 	return l
+}
+
+// ordinalOf returns the StatefulSet ordinal of a pod name, or -1.
+func ordinalOf(c *mysqlv1alpha1.MySQLCluster, pod string) int {
+	prefix := c.Name + "-"
+	if !strings.HasPrefix(pod, prefix) {
+		return -1
+	}
+	n, err := strconv.Atoi(strings.TrimPrefix(pod, prefix))
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
+// effectiveReplicas is spec.replicas, except that a scale-down never removes
+// the primary: a StatefulSet always deletes the highest ordinals first.
+func effectiveReplicas(c *mysqlv1alpha1.MySQLCluster) int32 {
+	n := c.Spec.Replicas
+	if ord := ordinalOf(c, recordedPrimary(c)); ord >= int(n) {
+		return int32(ord + 1)
+	}
+	return n
 }

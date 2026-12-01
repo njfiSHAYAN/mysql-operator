@@ -160,7 +160,7 @@ func mutateStatefulSet(c *mysqlv1alpha1.MySQLCluster, sts *appsv1.StatefulSet, c
 		sts.Spec.VolumeClaimTemplates = []corev1.PersistentVolumeClaim{buildVolumeClaimTemplate(c)}
 	}
 
-	sts.Spec.Replicas = ptr.To(c.Spec.Replicas)
+	sts.Spec.Replicas = ptr.To(effectiveReplicas(c))
 	sts.Spec.UpdateStrategy = appsv1.StatefulSetUpdateStrategy{
 		Type: appsv1.OnDeleteStatefulSetStrategyType,
 	}

@@ -36,9 +36,11 @@ const (
 
 // Condition types reported in status.conditions.
 const (
-	ConditionReady       = "Ready"
-	ConditionReplicating = "Replicating"
-	ConditionProgressing = "Progressing"
+	ConditionReady                 = "Ready"
+	ConditionReplicating           = "Replicating"
+	ConditionProgressing           = "Progressing"
+	ConditionScaleDownBlocked      = "ScaleDownBlocked"
+	ConditionStorageResizeRejected = "StorageResizeRejected"
 )
 
 // StorageSpec describes the per-member persistent volume.
@@ -105,7 +107,7 @@ type MySQLClusterStatus struct {
 
 	// ReadyReplicas counts members that pass their role's readiness check.
 	// +optional
-	ReadyReplicas int32 `json:"readyReplicas,omitempty"`
+	ReadyReplicas int32 `json:"readyReplicas"`
 
 	// Primary is the pod currently acting as writable primary.
 	// +optional
