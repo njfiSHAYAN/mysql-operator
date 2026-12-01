@@ -4,6 +4,7 @@ import (
 	"context"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 )
@@ -44,7 +45,7 @@ func (r *MySQLClusterReconciler) reconcileRollout(ctx context.Context, sts *apps
 		return nil
 	}
 	for _, m := range obs.members {
-		if !m.healthy {
+		if !m.healthy || !podReady(m.pod) {
 			return nil
 		}
 	}
@@ -61,4 +62,19 @@ func (r *MySQLClusterReconciler) reconcileRollout(ctx context.Context, sts *apps
 	}
 	obs.actions++
 	return nil
+}
+
+// podReady is the kubelet's view: the readiness probe passed, so the pod is
+// back in its Service endpoints. MySQL can already report "replicating"
+// a few seconds earlier; the rollout must wait for both.
+func podReady(p *corev1.Pod) bool {
+	if p == nil {
+		return false
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
 }
