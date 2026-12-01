@@ -47,6 +47,7 @@ type observation struct {
 	members         []*member
 	problems        []string
 	actions         int
+	outdated        int // members still running an old pod template
 }
 
 func (o *observation) problem(format string, args ...any) {

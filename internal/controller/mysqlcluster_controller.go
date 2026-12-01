@@ -56,13 +56,19 @@ func (r *MySQLClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, nil
 	}
 
-	if _, err := r.reconcileResources(ctx, &cluster); err != nil {
+	sts, err := r.reconcileResources(ctx, &cluster)
+	if err != nil {
 		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
 		return ctrl.Result{}, err
 	}
 
 	obs, err := r.reconcileReplication(ctx, &cluster)
 	if err != nil {
+		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
+		return ctrl.Result{}, err
+	}
+
+	if err := r.reconcileRollout(ctx, sts, obs); err != nil {
 		r.setErrorStatus(ctx, &cluster, "ReconcileError", err)
 		return ctrl.Result{}, err
 	}

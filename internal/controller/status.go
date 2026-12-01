@@ -70,6 +70,9 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 
 	prog := metav1.Condition{Type: mysqlv1alpha1.ConditionProgressing, ObservedGeneration: gen}
 	switch {
+	case obs.outdated > 0:
+		prog.Status, prog.Reason = metav1.ConditionTrue, "RollingUpdate"
+		prog.Message = fmt.Sprintf("%d member(s) to restart with the new pod template", obs.outdated)
 	case obs.actions > 0:
 		prog.Status, prog.Reason, prog.Message = metav1.ConditionTrue, "Reconciling", "operator applied changes"
 	case healthy < desired:
