@@ -50,6 +50,7 @@ type observation struct {
 	outdated         int    // members still running an old pod template
 	storageExpanding int    // PVCs whose volume is still smaller than spec
 	storageRejected  string // non-empty: why storage.size cannot be applied
+	switching        bool   // a switchover is in progress this pass
 }
 
 func (o *observation) problem(format string, args ...any) {
@@ -144,6 +145,20 @@ func (r *MySQLClusterReconciler) reconcileReplication(ctx context.Context, c *my
 		if err != nil || !ok {
 			errant[m.name] = true
 			obs.problem("%s has transactions that primary %s lacks (errant GTIDs or primary data loss)", m.name, primary.name)
+		}
+	}
+
+	// SWITCHOVER: spec.primary names a different member than the record.
+	if c.Spec.Primary != "" && c.Spec.Primary != obs.primary {
+		var target *member
+		for _, m := range members {
+			if m.name == c.Spec.Primary {
+				target = m
+			}
+		}
+		handled, err := r.reconcileSwitchover(ctx, c, obs, primary, target, errant)
+		if err != nil || handled {
+			return obs, err
 		}
 	}
 

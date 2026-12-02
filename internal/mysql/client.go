@@ -60,6 +60,12 @@ type Client interface {
 	// SOURCE_AUTO_POSITION=1 and starts replication.
 	ConfigureReplication(ctx context.Context, sourceHost, user, password string) error
 	StartReplica(ctx context.Context) error
+	// WaitForGTID blocks until this member has applied every GTID in set,
+	// or timeout passes. It returns false on timeout.
+	WaitForGTID(ctx context.Context, set string, timeout time.Duration) (bool, error)
+	// ResetReplication stops replication and removes the channel:
+	// this member no longer follows any source.
+	ResetReplication(ctx context.Context) error
 	// Clone replaces this member's data with a snapshot of donorHost.
 	// A nil error means "clone done, mysqld must now be restarted".
 	Clone(ctx context.Context, donorHost, user, password string) error
@@ -204,6 +210,25 @@ func (c *sqlClient) ConfigureReplication(ctx context.Context, sourceHost, user, 
 func (c *sqlClient) StartReplica(ctx context.Context) error {
 	_, err := c.db.ExecContext(ctx, "START REPLICA")
 	return err
+}
+
+func (c *sqlClient) WaitForGTID(ctx context.Context, set string, timeout time.Duration) (bool, error) {
+	var res int
+	err := c.db.QueryRowContext(ctx, "SELECT WAIT_FOR_EXECUTED_GTID_SET(?, ?)",
+		set, int(timeout.Seconds())).Scan(&res)
+	return res == 0, err // 0 = applied, 1 = timeout
+}
+
+func (c *sqlClient) ResetReplication(ctx context.Context) error {
+	for _, s := range []struct{ label, sql string }{
+		{"stop replica", "STOP REPLICA"},
+		{"reset replica all", "RESET REPLICA ALL"},
+	} {
+		if _, err := c.db.ExecContext(ctx, s.sql); err != nil {
+			return fmt.Errorf("%s: %w", s.label, err)
+		}
+	}
+	return nil
 }
 
 func (c *sqlClient) Clone(ctx context.Context, donorHost, user, password string) error {

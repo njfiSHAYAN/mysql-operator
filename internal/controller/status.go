@@ -43,6 +43,9 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 
 	ready := metav1.Condition{Type: mysqlv1alpha1.ConditionReady, ObservedGeneration: gen}
 	switch {
+	case obs.switching:
+		ready.Status, ready.Reason = metav1.ConditionFalse, "SwitchoverInProgress"
+		ready.Message = fmt.Sprintf("moving primary to %s", c.Spec.Primary)
 	case !obs.primaryWritable:
 		ready.Status, ready.Reason = metav1.ConditionFalse, "PrimaryUnavailable"
 		ready.Message = fmt.Sprintf("primary %s is not writable", obs.primary)
@@ -70,6 +73,9 @@ func computeStatus(c *mysqlv1alpha1.MySQLCluster, obs *observation) mysqlv1alpha
 
 	prog := metav1.Condition{Type: mysqlv1alpha1.ConditionProgressing, ObservedGeneration: gen}
 	switch {
+	case obs.switching:
+		prog.Status, prog.Reason = metav1.ConditionTrue, "Switchover"
+		prog.Message = fmt.Sprintf("moving primary to %s", c.Spec.Primary)
 	case obs.outdated > 0:
 		prog.Status, prog.Reason = metav1.ConditionTrue, "RollingUpdate"
 		prog.Message = fmt.Sprintf("%d member(s) to restart with the new pod template", obs.outdated)

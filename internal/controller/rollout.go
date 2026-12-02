@@ -13,6 +13,10 @@ import (
 // updateStrategy OnDelete: the operator deletes one outdated pod at a time,
 // replicas first and the primary last, and only while every member is healthy.
 func (r *MySQLClusterReconciler) reconcileRollout(ctx context.Context, sts *appsv1.StatefulSet, obs *observation) error {
+	// Never restart pods while the primary role is moving.
+	if obs.switching {
+		return nil
+	}
 	// updateRevision is computed asynchronously by the StatefulSet controller.
 	// Until it has seen our latest template, the revision may be stale.
 	if sts.Status.ObservedGeneration < sts.Generation || sts.Status.UpdateRevision == "" {
